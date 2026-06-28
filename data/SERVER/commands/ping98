@@ -1,0 +1,19 @@
+# Macrohard Ping98 VM for Arch Linux
+COMMAND_NAME = 'ping98'
+
+async def run(message, session, args):
+    id = "1217844887542698115"
+    arg1 = "1"
+    arg2 = ""
+    if len(args) >= 1:
+        arg1 = args[0]
+    if len(args) >= 2:
+        arg2 = str.join(" ", args[1:])
+    
+    if arg2 != "":
+        arg2 = " " + arg2
+    
+    if int(arg1) > 50:
+        raise ValueError("Safety cap reached")
+    
+    return (f"<@{id}>{arg2}\n" * int(arg1)).strip()
