@@ -1,4 +1,4 @@
-# Macrohard Ping98 VM for Arch Linux
+# Macrohard Ping98 VM for Bridge Linux
 COMMAND_NAME = 'ping98'
 
 async def run(message, session, args):
