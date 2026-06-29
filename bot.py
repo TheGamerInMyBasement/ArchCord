@@ -17,10 +17,10 @@ CHANNEL_NAME = "plead-your-case"
 VOTE_DURATION = 24 * 60 * 60      ## 24 hrs rn
 UPDATE_INTERVAL = 10 * 60  
 
-#replace with your id to get dev only shi
-DEV_ID = "idhere"
+# add your id to get dev only stuff
+DEV_IDS = ["idhere"]
 
-
+# put the bot token here
 TOKEN = "TokenHERE"
 
 INTENTS = discord.Intents.default()
@@ -34,11 +34,7 @@ USERS = os.path.join(DATA, "users")
 SERVER = os.path.join(DATA, "SERVER")
 COMMANDS = os.path.join(SERVER, "commands")
 
-
-
-
 # util
-
 
 def ensure_dirs():
     os.makedirs(USERS, exist_ok=True)
@@ -232,22 +228,21 @@ bot = ArchCordBot()
 import shutil
 import asyncio
 
-@bot.tree.command(name="bootsys", description="Boot your ArchCord VM.")
-async def bootsys(interaction: discord.Interaction):
-    user = interaction.user
+async def create_vm(interaction : discord.Interaction, user : discord.User|discord.Member, ignore_existing_vm : bool = False, force : bool = False, params : dict = {}) -> None:
     uid = user.id
 
-    try:
-        dm = await user.create_dm()
-    except:
-        await interaction.response.send_message(
-            "Enable DMs and try again.",
-            ephemeral=True
-        )
-        return
+    if not force:
+        try:
+            dm = await user.create_dm()
+        except:
+            await interaction.response.send_message(
+                "Enable DMs and try again.",
+                ephemeral=True
+            )
+            return
 
     await interaction.response.send_message(
-        "Booting ArchCord VM... Check your DMs.",
+        f"Booting ArchCord VM...{" Check your DMs." if force else ""}",
         ephemeral=True
     )
 
@@ -255,43 +250,55 @@ async def bootsys(interaction: discord.Interaction):
     os.makedirs(accounts_dir, exist_ok=True)
     accounts = os.listdir(accounts_dir)
 
-    if accounts:
+    if accounts and not (ignore_existing_vm or force):
         accid = accounts[0]
         await dm.send(f"VM `{accid}` already exists. No reinstall.")
         return
 
-    accid = uuid.uuid4().hex[:16]
-    os.makedirs(account_root(uid, accid), exist_ok=True)
-    await dm.send(f"Creating new VM `{accid}`...")
+    if not params.accid: accid = uuid.uuid4().hex[:16]
+    else: accid = params.accid
 
-    await dm.send("Enter username (e.g. `admin`):")
+    os.makedirs(account_root(uid, accid), exist_ok=True)
+    if not force: await dm.send(f"Creating new VM `{accid}`...")
+
+    if not force: await dm.send("Enter username (e.g. `admin`):")
 
     def check(m):
         return m.author.id == uid and m.channel.id == dm.id
 
-    try:
-        uname_msg = await bot.wait_for("message", check=check, timeout=120)
-    except asyncio.TimeoutError:
-        await dm.send("Timed out. Run `/bootsys` again.")
-        return
+    if not force:
+        try:
+            uname_msg = await bot.wait_for("message", check=check, timeout=120)
+        except asyncio.TimeoutError:
+            await dm.send("Timed out. Run `/bootsys` again.")
+            return
+    else:
+        uname_msg = params.uname
 
     username = uname_msg.content.strip() or "admin"
 
-    await dm.send(f" Enter password for `{username}`:")
-    try:
-        pwd_msg = await bot.wait_for("message", check=check, timeout=120)
-    except asyncio.TimeoutError:
-        await dm.send("Timed out. Run `/bootsys` again.")
-        return
+    if not force:
+        await dm.send(f" Enter password for `{username}`:")
+        try:
+            pwd_msg = await bot.wait_for("message", check=check, timeout=120)
+        except asyncio.TimeoutError:
+            await dm.send("Timed out. Run `/bootsys` again.")
+            return
+    else:
+        pwd_msg = params.pwd
 
     password = pwd_msg.content.strip()
-    if not password:
+    if not password and not force:
         await dm.send("Empty password not allowed. Run `/bootsys` again.")
+        return
+    elif not password:
+        await interaction.response.send_message("Empty password not allowed.", ephemeral = True)
         return
 
     fs = fs_root(uid, accid)
 
-    await dm.send("Building filesystem...")
+    if not force: await dm.send("Building filesystem...")
+    if force: await interaction.response.send_message("Building filesystem...", ephemeral = True)
     shutil.copytree(
         os.path.join(DATA, "SERVER", "defaultos"),
         fs,
@@ -305,13 +312,15 @@ async def bootsys(interaction: discord.Interaction):
         with open(hashfile, "w", encoding="utf-8") as f:
             f.write("ALGO: SHA256\nROUNDS: 5000\nSALT_LEN: 16\n")
 
-    await dm.send("Setting CWD...")
+    if not force: await dm.send("Setting CWD...")
+    if force: await interaction.followup.send("Setting CWD...", ephemeral = True)
     cwd_path = os.path.join(fs, "etc", "cwd")
     os.makedirs(os.path.dirname(cwd_path), exist_ok=True)
     with open(cwd_path, "w", encoding="utf-8") as f:
         f.write(f"/home/{username}")
 
-    await dm.send("Writing /etc/passwd and /etc/shadow...")
+    if not force: await dm.send("Writing /etc/passwd and /etc/shadow...")
+    if force: await interaction.followup.send("Writing /etc/passwd and /etc/shadow...", ephemeral = True)
     etc_dir = os.path.join(fs, "etc")
     os.makedirs(etc_dir, exist_ok=True)
 
@@ -332,7 +341,8 @@ async def bootsys(interaction: discord.Interaction):
     with open(shadow_path, "w", encoding="utf-8") as f:
         f.write(f"{username}:{salt}${hashed}\n")
 
-    await dm.send("Installing commands...")
+    if not force: await dm.send("Installing commands...")
+    if force: await interaction.followup.send("Installing commands...", ephemeral = True)
     usrbin = os.path.join(fs, "usr", "bin")
     os.makedirs(usrbin, exist_ok=True)
 
@@ -358,14 +368,25 @@ async def bootsys(interaction: discord.Interaction):
     }
     save_config(uid, accid, cfg)
 
-    await dm.send(
-        "**ArchCord VM boot complete.**\n"
-        f"User: `{username}`\n"
-        "This is a fully simulated OS, check welcome.txt in the /home/admin folder. (this is running modified linux)\n\n"
-        "Run commands with `>` (e.g. `>ls`)."
-    )
+    if not force:
+        await dm.send(
+            "**ArchCord VM boot complete.**\n"
+            f"User: `{username}`\n"
+            "This is a fully simulated OS, check welcome.txt in the /home/admin folder. (this is running modified linux)\n\n"
+            "Run commands with `>` (e.g. `>ls`)."
+        )
+    else:
+        await interaction.followup.send(
+            f"VM created for user `{uid}` with account `{accid}`.\n"
+            f"Username: `{username}`\nPassword: `{password}`",
+            ephemeral=True
+        )
 
-async def run_user_script(message, session, cmd_name, args):
+@bot.tree.command(name="bootsys", description="Boot your ArchCord VM.")
+async def bootsys(interaction: discord.Interaction):
+    create_vm(interaction, interaction.user)
+
+async def run_user_script(message : discord.Message, session, cmd_name, args):
     OS = session.OS
     HASH = session.HASH
     BASE64 = session.BASE64
@@ -373,11 +394,11 @@ async def run_user_script(message, session, cmd_name, args):
     script_path = f"/usr/bin/{cmd_name}"
     code = OS.read(script_path)
     if not code:
-        await message.channel.send(f"Unknown command `{cmd_name}`")
+        await message.reply(f"Unknown command `{cmd_name}`")
         return
 
     if "__" in code:
-        await message.channel.send(f"security: command `{cmd_name}` blocked")
+        await message.reply(f"security: command `{cmd_name}` blocked")
         return
 
     g = {
@@ -394,26 +415,24 @@ async def run_user_script(message, session, cmd_name, args):
     try:
         exec(code, g, l)
     except Exception as e:
-        await message.channel.send(f"Script `{cmd_name}` crashed:\n```{e}```")
+        await message.reply(f"Script `{cmd_name}` crashed:\n```{e}```")
         return
 
     run = g.get("run") or l.get("run")
     if not callable(run):
-        await message.channel.send(f"Script `{cmd_name}` has no run()")
+        await message.reply(f"Script `{cmd_name}` has no run()")
         return
 
     try:
         result = await run(message, session, args)
         if result:
-            await message.channel.send(str(result))
+            await message.reply(str(result))
     except Exception as e:
-        await message.channel.send(f"Script `{cmd_name}` crashed in run():\n```{e}```")
+        await message.reply(f"Script `{cmd_name}` crashed in run():\n```{e}```")
 
 @bot.tree.command(name="mkvm", description="Admin: create a VM for any user.")
 async def mkvm(interaction: discord.Interaction, target_user_id: str, account_id: str, username: str, password: str):
-
-
-    if interaction.user.id != DEV_ID:
+    if interaction.user.id not in DEV_IDS:
         await interaction.response.send_message("You are not authorized to use this command.", ephemeral=True)
         return
 
@@ -422,72 +441,8 @@ async def mkvm(interaction: discord.Interaction, target_user_id: str, account_id
     except:
         await interaction.response.send_message("Invalid user ID.", ephemeral=True)
         return
-
-    acc_path = account_root(uid, account_id)
-    os.makedirs(acc_path, exist_ok=True)
-
-    fs = fs_root(uid, account_id)
-
-    shutil.copytree(
-        os.path.join(DATA, "SERVER", "defaultos"),
-        fs,
-        dirs_exist_ok=True
-    )
-
-    cwd_path = os.path.join(fs, "etc", "cwd")
-    os.makedirs(os.path.dirname(cwd_path), exist_ok=True)
-    with open(cwd_path, "w", encoding="utf-8") as f:
-        f.write(f"/home/{username}")
-
-
-    etc_dir = os.path.join(fs, "etc")
-    os.makedirs(etc_dir, exist_ok=True)
-
-    passwd_path = os.path.join(etc_dir, "passwd")
-    shadow_path = os.path.join(etc_dir, "shadow")
-
-    uid_num = 1000
-    gid_num = 1000
-    shell = "/usr/bin/sh"
-    home = f"/home/{username}"
-
-    with open(passwd_path, "w", encoding="utf-8") as f:
-        f.write(f"{username}:x:{uid_num}:{gid_num}:{username}:{home}:{shell}\n")
-
-    HASH_srv = load_server_hash_for_fs(fs)
-    salt, hashed = HASH_srv.hash(password)
-
-    with open(shadow_path, "w", encoding="utf-8") as f:
-        f.write(f"{username}:{salt}${hashed}\n")
-
-
-    usrbin = os.path.join(fs, "usr", "bin")
-    os.makedirs(usrbin, exist_ok=True)
-
-    server_cmds = os.path.join(DATA, "SERVER", "commands")
-    for fname in os.listdir(server_cmds):
-        src = os.path.join(server_cmds, fname)
-        if os.path.isdir(src):
-            continue
-        dst = os.path.join(usrbin, fname)
-        shutil.copy2(src, dst)
-
-
-    cfg = {
-        "initialized": True,
-        "username": username,
-        "is_admin": False,
-        "godmode": False
-    }
-    save_config(uid, account_id, cfg)
-
-    await interaction.response.send_message(
-        f"VM created for user `{uid}` with account `{account_id}`.\n"
-        f"Username: `{username}`\nPassword: `{password}`",
-        ephemeral=True
-    )
-
-
+    
+    create_vm(interaction, bot.get_user(uid), force = True, params = {"acc_id": account_id, "pwd": password, "uname": username})
 
 @bot.tree.command(name="docs", description="Look at API docs for ArchCord")
 async def docs_cmd(interaction: discord.Interaction):
@@ -507,8 +462,6 @@ async def docs_cmd(interaction: discord.Interaction):
     view.add_item(Button(label="SECURITY", style=discord.ButtonStyle.danger, custom_id="docs_security"))
 
     await interaction.response.send_message(embed=embed, view=view)
-
-
 
 @bot.event
 async def on_interaction(interaction: discord.Interaction):
@@ -628,11 +581,11 @@ async def on_interaction(interaction: discord.Interaction):
     elif cid == "docs_security":
         text = "\n".join([
             "**SECURITY RULES**",
-            "• No '__' allowed in VM command source",
-            "• No attribute access on SESSION or OS",
-            "• No imports except json/math/string",
-            "• No real filesystem access",
-            "• Commands run in a sandboxed exec()",
+            "• No '__' allowed in VM command source", # but why
+            "• No attribute access on SESSION or OS", # this makes no sense, since we have to access session and os methods (which are properties/attributes) to do essentially anything
+            "• No imports except json/math/string/discord/re/asyncio", # this rule doesn't have enforcement yet
+            "• No real filesystem access", # generally enforced by having the other rules
+            "• Commands run in a sandboxed exec()", # that's just information
         ])
         await interaction.response.send_message(f"```\n{text}\n```", ephemeral=True)
 
@@ -640,7 +593,7 @@ async def on_interaction(interaction: discord.Interaction):
 @app_commands.describe(user="User to put on trial")
 async def vote(interaction: discord.Interaction, user: discord.Member):
 
-    if interaction.user.id != interaction.guild.owner_id:
+    if interaction.user.id != interaction.guild.owner_id and interaction.user.id not in DEV_IDS:
         await interaction.response.send_message(
             "Only the **server owner** can run this command.",
             ephemeral=True
@@ -727,9 +680,6 @@ async def vote(interaction: discord.Interaction, user: discord.Member):
 
     await interaction.channel.send(decision)
 
-
-
-
 @bot.event
 async def on_message(msg: discord.Message):
     if msg.author.bot:
@@ -795,7 +745,6 @@ async def on_message(msg: discord.Message):
 
     return
 
-
 def get_allowed_channel(guild_id):
     path = os.path.join("data", "guilds", f"{guild_id}.json")
     if not os.path.exists(path):
@@ -806,8 +755,6 @@ def get_allowed_channel(guild_id):
             return data.get("command_channel")
     except:
         return None
-
-
 
 @bot.tree.command(name="setcchannel", description="Set the server channel for ArchCord SHELL commands.")
 @app_commands.checks.has_permissions(administrator=True)
@@ -839,12 +786,10 @@ async def reinstall(interaction: discord.Interaction):
         "Reinstalling ArchCord VM... Check your DMs.",
         ephemeral=True
     )
-    print("please add something here")
+    
+    create_vm(interaction, interaction.user, ignore_existing_vm = True)
 
-
-
-
-# RUN THE DAMN THING
+# Run it!
 
 if __name__ == "__main__":
     ensure_dirs()
