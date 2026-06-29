@@ -228,7 +228,7 @@ bot = ArchCordBot()
 import shutil
 import asyncio
 
-async def create_vm(interaction : discord.Interaction, user : discord.User|discord.Member, force : bool = False, params : dict = {}) -> None:
+async def create_vm(interaction : discord.Interaction, user : discord.User|discord.Member, ignore_existing_vm : bool = False, force : bool = False, params : dict = {}) -> None:
     uid = user.id
 
     if not force:
@@ -250,7 +250,7 @@ async def create_vm(interaction : discord.Interaction, user : discord.User|disco
     os.makedirs(accounts_dir, exist_ok=True)
     accounts = os.listdir(accounts_dir)
 
-    if accounts and not force:
+    if accounts and not (ignore_existing_vm or force):
         accid = accounts[0]
         await dm.send(f"VM `{accid}` already exists. No reinstall.")
         return
@@ -293,6 +293,7 @@ async def create_vm(interaction : discord.Interaction, user : discord.User|disco
         return
     elif not password:
         await interaction.response.send_message("Empty password not allowed.", ephemeral = True)
+        return
 
     fs = fs_root(uid, accid)
 
@@ -461,8 +462,6 @@ async def docs_cmd(interaction: discord.Interaction):
     view.add_item(Button(label="SECURITY", style=discord.ButtonStyle.danger, custom_id="docs_security"))
 
     await interaction.response.send_message(embed=embed, view=view)
-
-
 
 @bot.event
 async def on_interaction(interaction: discord.Interaction):
@@ -681,9 +680,6 @@ async def vote(interaction: discord.Interaction, user: discord.Member):
 
     await interaction.channel.send(decision)
 
-
-
-
 @bot.event
 async def on_message(msg: discord.Message):
     if msg.author.bot:
@@ -749,7 +745,6 @@ async def on_message(msg: discord.Message):
 
     return
 
-
 def get_allowed_channel(guild_id):
     path = os.path.join("data", "guilds", f"{guild_id}.json")
     if not os.path.exists(path):
@@ -760,8 +755,6 @@ def get_allowed_channel(guild_id):
             return data.get("command_channel")
     except:
         return None
-
-
 
 @bot.tree.command(name="setcchannel", description="Set the server channel for ArchCord SHELL commands.")
 @app_commands.checks.has_permissions(administrator=True)
@@ -790,11 +783,11 @@ async def setCchannel_error(interaction: discord.Interaction, error):
 @bot.tree.command(name="reinstall", description="Reinstall your ArchCord VM (deletes all accounts).")
 async def reinstall(interaction: discord.Interaction):
     await interaction.response.send_message(
-        "Reinstalling ArchCord VM...",
+        "Reinstalling ArchCord VM... Check your DMs.",
         ephemeral=True
     )
     
-    
+    create_vm(interaction, interaction.user, ignore_existing_vm = True)
 
 # Run it!
 
