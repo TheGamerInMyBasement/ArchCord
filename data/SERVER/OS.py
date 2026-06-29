@@ -1,5 +1,7 @@
 #archcord os module bc i like  my pc
 import os
+import HASH
+import BASE64
 
 import json
 
@@ -250,8 +252,7 @@ class OS:
         with open(path, "w", encoding="utf-8") as f:
             json.dump(quotas, f)
 
-    
-    def run_command(self, raw):
+    async def run_command(self, message, session, raw):
         if raw.startswith(">"):
             raw = raw[1:]
 
@@ -273,16 +274,31 @@ class OS:
         if code is None:
             return f"{cmd}: failed to load"
 
-        env = {}
-        exec(code, env)
+        g = {
+            "__builtins__": {},
+            "OS": OS,
+            "HASH": HASH,
+            "BASE64": BASE64,
+            "ARGS": args,
+            "SESSION": session,
+            "MESSAGE": message
+        }
+        l = {}
+        exec(code, g, l)
 
-        if "run" not in env:
+        if "run" not in g and "run" not in l:
             return f"{cmd}: invalid command file"
-
         
-
-
-
+        run = g.get("run") or l.get("run")
+        if not callable(run):
+            return f"{cmd}: invalid command file"
+        
+        try:
+            result = await run(message, session, args)
+            if result:
+                return result
+        except Exception as e:
+            return f"Script `{cmd}` crashed in run():\n```{e}```"
 
     #get os bc im lazy
     def os_latest(self):
