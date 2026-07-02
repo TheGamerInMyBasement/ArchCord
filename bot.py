@@ -10,6 +10,8 @@ import importlib.util
 from discord.ui import View, Button
 from data.SERVER.SHELL import run as SHELL
 
+from dotenv import load_dotenv
+load_dotenv()
 
 ROLE_NAME = "Banished"
 CHANNEL_NAME = "plead-your-case"
@@ -20,8 +22,8 @@ UPDATE_INTERVAL = 10 * 60
 # add your id to get dev only stuff
 DEV_IDS = ["idhere"]
 
-# put the bot token here
-TOKEN = "TokenHERE"
+# put the bot token in the .env file
+TOKEN = os.getenv("TOKEN")
 
 INTENTS = discord.Intents.default()
 INTENTS.message_content = True
